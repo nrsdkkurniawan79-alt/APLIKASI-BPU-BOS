@@ -1,0 +1,347 @@
+{
+  "entities": {
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Identitas sekolah, kepala sekolah, bendahara BOS, dan pengaturan nama aplikasi.",
+      "type": "object",
+      "properties": {
+        "kode": { "type": "string", "description": "Kode sekolah" },
+        "npsn": { "type": "string", "description": "NPSN sekolah" },
+        "nama": { "type": "string", "description": "Nama sekolah" },
+        "alamat": { "type": "string", "description": "Alamat sekolah" },
+        "kecamatan": { "type": "string", "description": "Kecamatan" },
+        "kabupaten": { "type": "string", "description": "Kabupaten/Kota" },
+        "tahun": { "type": "string", "description": "Tahun anggaran" },
+        "kepsek": { "type": "string", "description": "Nama Kepala Sekolah" },
+        "nipKepsek": { "type": "string", "description": "NIP Kepala Sekolah" },
+        "bendahara": { "type": "string", "description": "Nama Bendahara BOS" },
+        "nipBendahara": { "type": "string", "description": "NIP Bendahara BOS" },
+        "appName": { "type": "string", "description": "Nama tampilan aplikasi" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["kode", "npsn", "nama", "alamat", "kecamatan", "kabupaten", "tahun", "kepsek", "nipKepsek", "bendahara", "nipBendahara", "appName", "createdAt", "updatedAt"]
+    },
+    "BpuTransaction": {
+      "title": "BpuTransaction",
+      "description": "Transaksi Bukti Pengeluaran Uang (BPU) atau Bukti Non Tunai (BNU) beserta kalkulasi pajak.",
+      "type": "object",
+      "properties": {
+        "jenisTransaksi": { "type": "string", "enum": ["Tunai", "Transfer"] },
+        "nomor": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "tahunAnggaran": { "type": "string" },
+        "kodeSekolah": { "type": "string" },
+        "namaSekolah": { "type": "string" },
+        "sumberDana": { "type": "string" },
+        "sumberUang": { "type": "string" },
+        "nominal": { "type": "number" },
+        "terbilang": { "type": "string" },
+        "tujuan": { "type": "string" },
+        "keperluan": { "type": "string" },
+        "invTanggal": { "type": "string" },
+        "invNomor": { "type": "string" },
+        "kodeKegiatan": { "type": "string" },
+        "namaKegiatan": { "type": "string" },
+        "kodeRekening": { "type": "string" },
+        "namaRekening": { "type": "string" },
+        "penerimaNama": { "type": "string" },
+        "penerimaAlamat": { "type": "string" },
+        "npwp": { "type": "string" },
+        "statusPkp": { "type": "string", "enum": ["PKP", "Non-PKP"] },
+        "jenisBadan": { "type": "string", "enum": ["Orang Pribadi", "Badan"] },
+        "dpp": { "type": "number" },
+        "ppn": { "type": "number" },
+        "pph21": { "type": "number" },
+        "pph22": { "type": "number" },
+        "pph23": { "type": "number" },
+        "pajakDaerah": { "type": "number" },
+        "totalPotongan": { "type": "number" },
+        "totalDibayar": { "type": "number" },
+        "hasTax": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Terbit", "Dibatalkan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jenisTransaksi", "nomor", "tanggal", "tahunAnggaran", "sumberDana", "sumberUang", "nominal", "terbilang", "tujuan", "keperluan", "penerimaNama", "dpp", "ppn", "pph21", "pph22", "pph23", "pajakDaerah", "totalPotongan", "totalDibayar", "hasTax", "status", "createdAt", "updatedAt"]
+    },
+    "PengadaanBarang": {
+      "title": "PengadaanBarang",
+      "description": "Dokumen administrasi pengadaan barang (Surat Pesanan, BAP, BAST) terintegrasi BKU/BKT.",
+      "type": "object",
+      "properties": {
+        "nomorPesanan": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "tanggalKirim": { "type": "string" },
+        "sumberDana": { "type": "string" },
+        "rekanan": { "type": "string" },
+        "alamatRekanan": { "type": "string" },
+        "telpRekanan": { "type": "string" },
+        "pimpinanRekanan": { "type": "string" },
+        "jabatanRekanan": { "type": "string" },
+        "npwp": { "type": "string" },
+        "referensiBku": { "type": "string" },
+        "tanggalBku": { "type": "string" },
+        "metodePembayaran": { "type": "string", "enum": ["Tunai", "Transfer"] },
+        "kegiatan": { "type": "string" },
+        "kodeRekening": { "type": "string" },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "nomorPemeriksaan": { "type": "string" },
+        "tanggalPemeriksaan": { "type": "string" },
+        "tempatPemeriksaan": { "type": "string" },
+        "pemeriksa": { "type": "string" },
+        "jabatanPemeriksa": { "type": "string" },
+        "nipPemeriksa": { "type": "string" },
+        "hasilPemeriksaan": { "type": "string" },
+        "nomorBast": { "type": "string" },
+        "tanggalBast": { "type": "string" },
+        "tempatBast": { "type": "string" },
+        "penerimaBarang": { "type": "string" },
+        "jabatanPenerima": { "type": "string" },
+        "nipPenerima": { "type": "string" },
+        "catatan": { "type": "string" },
+        "status": { "type": "string", "enum": ["Aktif", "Dibatalkan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorPesanan", "tanggal", "sumberDana", "rekanan", "tanggalBku", "metodePembayaran", "kegiatan", "items", "total", "status", "createdAt", "updatedAt"]
+    },
+    "RabPemeliharaan": {
+      "title": "RabPemeliharaan",
+      "description": "Rencana Anggaran Biaya (RAB) kegiatan pemeliharaan sekolah.",
+      "type": "object",
+      "properties": {
+        "idRab": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "namaKegiatan": { "type": "string" },
+        "sumberDana": { "type": "string" },
+        "pakaiPpn": { "type": "boolean" },
+        "items": { "type": "array" },
+        "subTotal": { "type": "number" },
+        "ppn": { "type": "number" },
+        "totalRab": { "type": "number" },
+        "status": { "type": "string", "enum": ["Aktif", "Selesai", "Dibatalkan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["idRab", "tanggal", "namaKegiatan", "sumberDana", "pakaiPpn", "items", "subTotal", "ppn", "totalRab", "status", "createdAt", "updatedAt"]
+    },
+    "SpkPemeliharaan": {
+      "title": "SpkPemeliharaan",
+      "description": "Surat Perintah Kerja (SPK) kegiatan pemeliharaan.",
+      "type": "object",
+      "properties": {
+        "noSpk": { "type": "string" },
+        "idRab": { "type": "string" },
+        "namaKegiatan": { "type": "string" },
+        "namaPenyedia": { "type": "string" },
+        "tanggalMulai": { "type": "string" },
+        "tanggalSelesai": { "type": "string" },
+        "nilaiPekerjaan": { "type": "number" },
+        "statusPekerjaan": { "type": "string", "enum": ["Berjalan", "Selesai", "Dibatalkan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noSpk", "namaKegiatan", "namaPenyedia", "tanggalMulai", "tanggalSelesai", "nilaiPekerjaan", "statusPekerjaan", "createdAt", "updatedAt"]
+    },
+    "HadirPekerja": {
+      "title": "HadirPekerja",
+      "description": "Catatan daftar hadir harian pekerja pemeliharaan.",
+      "type": "object",
+      "properties": {
+        "noSpk": { "type": "string" },
+        "tanggalKerja": { "type": "string" },
+        "namaPekerja": { "type": "string" },
+        "jabatan": { "type": "string", "enum": ["Tukang", "Kenek", "Mandor"] },
+        "jamDatang": { "type": "string" },
+        "jamPulang": { "type": "string" },
+        "statusHadir": { "type": "string", "enum": ["Hadir", "Tidak Hadir"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noSpk", "tanggalKerja", "namaPekerja", "jabatan", "jamDatang", "jamPulang", "statusHadir", "createdAt", "updatedAt"]
+    },
+    "UpahPekerja": {
+      "title": "UpahPekerja",
+      "description": "Daftar penerimaan upah pekerja per SPK.",
+      "type": "object",
+      "properties": {
+        "noSpk": { "type": "string" },
+        "namaPekerja": { "type": "string" },
+        "jabatan": { "type": "string" },
+        "jumlahHari": { "type": "integer" },
+        "upahPerHari": { "type": "number" },
+        "totalUpah": { "type": "number" },
+        "potongan": { "type": "number" },
+        "upahDiterima": { "type": "number" },
+        "tanggalBayar": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noSpk", "namaPekerja", "jabatan", "jumlahHari", "upahPerHari", "totalUpah", "potongan", "upahDiterima", "tanggalBayar", "createdAt", "updatedAt"]
+    },
+    "BkuLedgerEntry": {
+      "title": "BkuLedgerEntry",
+      "description": "Entri Buku Kas Umum / Tunai / Bank / SiLPA (Penerimaan BOS, Tarik Tunai, Saldo Bulan Lalu, Saldo SiLPA Tahun Lalu).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["PENERIMAAN_BOS", "TARIK_TUNAI", "SALDO_TUNAI_LALU", "SALDO_BANK_LALU", "SILPA_LALU"] },
+        "kode": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "bulan": { "type": "string" },
+        "tahun": { "type": "string" },
+        "tahunAsal": { "type": "string" },
+        "jenisSaldo": { "type": "string" },
+        "uraian": { "type": "string" },
+        "nominal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "kode", "tanggal", "uraian", "nominal", "createdAt", "updatedAt"]
+    },
+    "KasClosure": {
+      "title": "KasClosure",
+      "description": "Arsip bulanan Register Penutupan Kas (Format 3) dan Berita Acara Penutupan Kas (Format 4).",
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["format3", "format4"] },
+        "bulan": { "type": "string" },
+        "tahun": { "type": "string" },
+        "tanggalPemeriksaan": { "type": "string" },
+        "tanggalSebelumnya": { "type": "string" },
+        "tempat": { "type": "string" },
+        "alasanSelisih": { "type": "string" },
+        "lbr100k": { "type": "integer" },
+        "lbr50k": { "type": "integer" },
+        "lbr20k": { "type": "integer" },
+        "lbr10k": { "type": "integer" },
+        "lbr5k": { "type": "integer" },
+        "lbr2k": { "type": "integer" },
+        "lbr1k": { "type": "integer" },
+        "kpg1k": { "type": "integer" },
+        "kpg500": { "type": "integer" },
+        "kpg200": { "type": "integer" },
+        "kpg100": { "type": "integer" },
+        "kpg50": { "type": "integer" },
+        "saldoBank": { "type": "number" },
+        "totalPenerimaan": { "type": "number" },
+        "totalPengeluaran": { "type": "number" },
+        "saldoBuku": { "type": "number" },
+        "saldoKasFisik": { "type": "number" },
+        "selisih": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["format", "bulan", "tahun", "tanggalPemeriksaan", "tanggalSebelumnya", "tempat", "alasanSelisih", "lbr100k", "lbr50k", "lbr20k", "lbr10k", "lbr5k", "lbr2k", "lbr1k", "kpg1k", "kpg500", "kpg200", "kpg100", "kpg50", "saldoBank", "totalPenerimaan", "totalPengeluaran", "saldoBuku", "saldoKasFisik", "selisih", "createdAt", "updatedAt"]
+    },
+    "MasterKegiatan": {
+      "title": "MasterKegiatan",
+      "description": "Master data kegiatan BOS.",
+      "type": "object",
+      "properties": {
+        "kode": { "type": "string" },
+        "program": { "type": "string" },
+        "subprogram": { "type": "string" },
+        "uraian": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kode", "program", "subprogram", "uraian", "createdAt", "updatedAt"]
+    },
+    "MasterRekening": {
+      "title": "MasterRekening",
+      "description": "Master data kode rekening belanja BOS.",
+      "type": "object",
+      "properties": {
+        "kode": { "type": "string" },
+        "rincianObjek": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kode", "rincianObjek", "createdAt", "updatedAt"]
+    },
+    "MasterPenerima": {
+      "title": "MasterPenerima",
+      "description": "Master data penerima / rekanan / penyedia.",
+      "type": "object",
+      "properties": {
+        "nama": { "type": "string" },
+        "alamat": { "type": "string" },
+        "npwp": { "type": "string" },
+        "statusPkp": { "type": "string", "enum": ["PKP", "Non-PKP"] },
+        "jenisBadan": { "type": "string", "enum": ["Orang Pribadi", "Badan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nama", "alamat", "statusPkp", "jenisBadan", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Log aktivitas pengguna pada aplikasi BPU Sekolah.",
+      "type": "object",
+      "properties": {
+        "waktu": { "type": "string" },
+        "username": { "type": "string" },
+        "aktivitas": { "type": "string" },
+        "ket": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["waktu", "username", "aktivitas", "ket", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/school_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "Pengaturan sekolah dan identitas aplikasi per pengguna"
+    },
+    "/users/{userId}/bpu/{bpuId}": {
+      "schema": { "$ref": "#/entities/BpuTransaction" },
+      "description": "Daftar transaksi BPU dan BNU per pengguna"
+    },
+    "/users/{userId}/pengadaan/{pengadaanId}": {
+      "schema": { "$ref": "#/entities/PengadaanBarang" },
+      "description": "Dokumen administrasi pengadaan barang per pengguna"
+    },
+    "/users/{userId}/rab/{rabId}": {
+      "schema": { "$ref": "#/entities/RabPemeliharaan" },
+      "description": "Rencana Anggaran Biaya pemeliharaan per pengguna"
+    },
+    "/users/{userId}/spk/{spkId}": {
+      "schema": { "$ref": "#/entities/SpkPemeliharaan" },
+      "description": "Surat Perintah Kerja pemeliharaan per pengguna"
+    },
+    "/users/{userId}/hadir_pekerja/{hadirId}": {
+      "schema": { "$ref": "#/entities/HadirPekerja" },
+      "description": "Daftar hadir pekerja harian per pengguna"
+    },
+    "/users/{userId}/upah_pekerja/{upahId}": {
+      "schema": { "$ref": "#/entities/UpahPekerja" },
+      "description": "Daftar penerimaan upah pekerja per pengguna"
+    },
+    "/users/{userId}/bku_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/BkuLedgerEntry" },
+      "description": "Entri penerimaan BOS, tarik tunai, saldo bulan lalu, dan SiLPA per pengguna"
+    },
+    "/users/{userId}/kas_closures/{closureId}": {
+      "schema": { "$ref": "#/entities/KasClosure" },
+      "description": "Arsip Register Penutupan Kas (Format 3) dan Berita Acara (Format 4) per bulan"
+    },
+    "/users/{userId}/master_kegiatan/{itemId}": {
+      "schema": { "$ref": "#/entities/MasterKegiatan" },
+      "description": "Master kegiatan BOS per pengguna"
+    },
+    "/users/{userId}/master_rekening/{itemId}": {
+      "schema": { "$ref": "#/entities/MasterRekening" },
+      "description": "Master rekening belanja BOS per pengguna"
+    },
+    "/users/{userId}/master_penerima/{itemId}": {
+      "schema": { "$ref": "#/entities/MasterPenerima" },
+      "description": "Master penerima dan rekanan per pengguna"
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Riwayat aktivitas pengguna"
+    }
+  }
+}

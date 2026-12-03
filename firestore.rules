@@ -1,0 +1,484 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Entity validators
+    function isValidSchoolSettings(data) {
+      return data.kode is string && data.kode.size() <= 60 &&
+             data.npsn is string && data.npsn.size() <= 40 &&
+             data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150 &&
+             data.alamat is string && data.alamat.size() <= 250 &&
+             data.kecamatan is string && data.kecamatan.size() <= 100 &&
+             data.kabupaten is string && data.kabupaten.size() <= 100 &&
+             data.tahun is string && data.tahun.size() >= 4 && data.tahun.size() <= 10 &&
+             data.kepsek is string && data.kepsek.size() <= 150 &&
+             data.nipKepsek is string && data.nipKepsek.size() <= 60 &&
+             data.bendahara is string && data.bendahara.size() <= 150 &&
+             data.nipBendahara is string && data.nipBendahara.size() <= 60 &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 100;
+    }
+
+    function isValidBpu(data) {
+      return data.jenisTransaksi in ['Tunai', 'Transfer'] &&
+             data.nomor is string && data.nomor.size() >= 1 && data.nomor.size() <= 60 &&
+             data.tanggal is string && data.tanggal.size() >= 8 && data.tanggal.size() <= 30 &&
+             data.tahunAnggaran is string && data.tahunAnggaran.size() <= 10 &&
+             isOptString(data, 'kodeSekolah', 60) &&
+             isOptString(data, 'namaSekolah', 150) &&
+             data.sumberDana is string && data.sumberDana.size() <= 80 &&
+             data.sumberUang is string && data.sumberUang.size() <= 150 &&
+             data.nominal is number && data.nominal > 0 && data.nominal <= 100000000000 &&
+             data.terbilang is string && data.terbilang.size() <= 500 &&
+             data.tujuan is string && data.tujuan.size() >= 1 && data.tujuan.size() <= 500 &&
+             data.keperluan is string && data.keperluan.size() <= 700 &&
+             isOptString(data, 'invTanggal', 30) &&
+             isOptString(data, 'invNomor', 80) &&
+             isOptString(data, 'kodeKegiatan', 60) &&
+             isOptString(data, 'namaKegiatan', 300) &&
+             isOptString(data, 'kodeRekening', 60) &&
+             isOptString(data, 'namaRekening', 300) &&
+             data.penerimaNama is string && data.penerimaNama.size() >= 1 && data.penerimaNama.size() <= 150 &&
+             isOptString(data, 'penerimaAlamat', 250) &&
+             isOptString(data, 'npwp', 50) &&
+             (!('statusPkp' in data) || data.statusPkp in ['PKP', 'Non-PKP']) &&
+             (!('jenisBadan' in data) || data.jenisBadan in ['Orang Pribadi', 'Badan']) &&
+             data.dpp is number && data.dpp >= 0 &&
+             data.ppn is number && data.ppn >= 0 &&
+             data.pph21 is number && data.pph21 >= 0 &&
+             data.pph22 is number && data.pph22 >= 0 &&
+             data.pph23 is number && data.pph23 >= 0 &&
+             data.pajakDaerah is number && data.pajakDaerah >= 0 &&
+             data.totalPotongan is number && data.totalPotongan >= 0 &&
+             data.totalDibayar is number && data.totalDibayar >= 0 &&
+             data.hasTax is bool &&
+             data.status in ['Terbit', 'Dibatalkan'];
+    }
+
+    function isValidPengadaan(data) {
+      return data.nomorPesanan is string && data.nomorPesanan.size() >= 1 && data.nomorPesanan.size() <= 80 &&
+             data.tanggal is string && data.tanggal.size() >= 8 && data.tanggal.size() <= 30 &&
+             isOptString(data, 'tanggalKirim', 30) &&
+             data.sumberDana is string && data.sumberDana.size() <= 80 &&
+             data.rekanan is string && data.rekanan.size() >= 1 && data.rekanan.size() <= 150 &&
+             isOptString(data, 'alamatRekanan', 250) &&
+             isOptString(data, 'telpRekanan', 50) &&
+             isOptString(data, 'pimpinanRekanan', 150) &&
+             isOptString(data, 'jabatanRekanan', 100) &&
+             isOptString(data, 'npwp', 50) &&
+             isOptString(data, 'referensiBku', 80) &&
+             data.tanggalBku is string && data.tanggalBku.size() >= 8 && data.tanggalBku.size() <= 30 &&
+             data.metodePembayaran in ['Tunai', 'Transfer'] &&
+             data.kegiatan is string && data.kegiatan.size() >= 1 && data.kegiatan.size() <= 300 &&
+             isOptString(data, 'kodeRekening', 60) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map &&
+             data.total is number && data.total > 0 &&
+             isOptString(data, 'nomorPemeriksaan', 80) &&
+             isOptString(data, 'tanggalPemeriksaan', 30) &&
+             isOptString(data, 'tempatPemeriksaan', 200) &&
+             isOptString(data, 'pemeriksa', 150) &&
+             isOptString(data, 'jabatanPemeriksa', 100) &&
+             isOptString(data, 'nipPemeriksa', 60) &&
+             isOptString(data, 'hasilPemeriksaan', 60) &&
+             isOptString(data, 'nomorBast', 80) &&
+             isOptString(data, 'tanggalBast', 30) &&
+             isOptString(data, 'tempatBast', 200) &&
+             isOptString(data, 'penerimaBarang', 150) &&
+             isOptString(data, 'jabatanPenerima', 100) &&
+             isOptString(data, 'nipPenerima', 60) &&
+             isOptString(data, 'catatan', 500) &&
+             data.status in ['Aktif', 'Dibatalkan'];
+    }
+
+    function isValidRab(data) {
+      return data.idRab is string && data.idRab.size() >= 1 && data.idRab.size() <= 80 &&
+             data.tanggal is string && data.tanggal.size() >= 8 && data.tanggal.size() <= 30 &&
+             data.namaKegiatan is string && data.namaKegiatan.size() >= 1 && data.namaKegiatan.size() <= 300 &&
+             data.sumberDana is string && data.sumberDana.size() <= 80 &&
+             data.pakaiPpn is bool &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 150 && data.items[0] is map &&
+             data.subTotal is number && data.subTotal >= 0 &&
+             data.ppn is number && data.ppn >= 0 &&
+             data.totalRab is number && data.totalRab >= 0 &&
+             data.status in ['Aktif', 'Selesai', 'Dibatalkan'];
+    }
+
+    function isValidSpk(data) {
+      return data.noSpk is string && data.noSpk.size() >= 1 && data.noSpk.size() <= 80 &&
+             isOptString(data, 'idRab', 80) &&
+             data.namaKegiatan is string && data.namaKegiatan.size() >= 1 && data.namaKegiatan.size() <= 300 &&
+             data.namaPenyedia is string && data.namaPenyedia.size() >= 1 && data.namaPenyedia.size() <= 150 &&
+             data.tanggalMulai is string && data.tanggalMulai.size() >= 8 && data.tanggalMulai.size() <= 30 &&
+             data.tanggalSelesai is string && data.tanggalSelesai.size() >= 8 && data.tanggalSelesai.size() <= 30 &&
+             data.nilaiPekerjaan is number && data.nilaiPekerjaan >= 0 &&
+             data.statusPekerjaan in ['Berjalan', 'Selesai', 'Dibatalkan'];
+    }
+
+    function isValidHadir(data) {
+      return data.noSpk is string && data.noSpk.size() >= 1 && data.noSpk.size() <= 80 &&
+             data.tanggalKerja is string && data.tanggalKerja.size() >= 8 && data.tanggalKerja.size() <= 30 &&
+             data.namaPekerja is string && data.namaPekerja.size() >= 1 && data.namaPekerja.size() <= 120 &&
+             data.jabatan in ['Tukang', 'Kenek', 'Mandor'] &&
+             data.jamDatang is string && data.jamDatang.size() <= 16 &&
+             data.jamPulang is string && data.jamPulang.size() <= 16 &&
+             data.statusHadir in ['Hadir', 'Tidak Hadir'];
+    }
+
+    function isValidUpah(data) {
+      return data.noSpk is string && data.noSpk.size() >= 1 && data.noSpk.size() <= 80 &&
+             data.namaPekerja is string && data.namaPekerja.size() >= 1 && data.namaPekerja.size() <= 120 &&
+             data.jabatan is string && data.jabatan.size() <= 40 &&
+             data.jumlahHari is int && data.jumlahHari >= 0 && data.jumlahHari <= 366 &&
+             data.upahPerHari is number && data.upahPerHari >= 0 &&
+             data.totalUpah is number && data.totalUpah >= 0 &&
+             data.potongan is number && data.potongan >= 0 &&
+             data.upahDiterima is number && data.upahDiterima >= 0 &&
+             data.tanggalBayar is string && data.tanggalBayar.size() >= 8 && data.tanggalBayar.size() <= 30;
+    }
+
+    function isValidBkuEntry(data) {
+      return data.kind in ['PENERIMAAN_BOS', 'TARIK_TUNAI', 'SALDO_TUNAI_LALU', 'SALDO_BANK_LALU', 'SILPA_LALU'] &&
+             data.kode is string && data.kode.size() >= 1 && data.kode.size() <= 40 &&
+             data.tanggal is string && data.tanggal.size() >= 8 && data.tanggal.size() <= 30 &&
+             isOptString(data, 'bulan', 10) &&
+             isOptString(data, 'tahun', 10) &&
+             isOptString(data, 'tahunAsal', 10) &&
+             isOptString(data, 'jenisSaldo', 20) &&
+             data.uraian is string && data.uraian.size() >= 1 && data.uraian.size() <= 300 &&
+             data.nominal is number && data.nominal > 0;
+    }
+
+    function isValidKasClosure(data) {
+      return data.format in ['format3', 'format4'] &&
+             data.bulan is string && data.bulan.size() == 2 &&
+             data.tahun is string && data.tahun.size() == 4 &&
+             data.tanggalPemeriksaan is string && data.tanggalPemeriksaan.size() >= 8 && data.tanggalPemeriksaan.size() <= 30 &&
+             data.tanggalSebelumnya is string && data.tanggalSebelumnya.size() <= 30 &&
+             data.tempat is string && data.tempat.size() <= 100 &&
+             data.alasanSelisih is string && data.alasanSelisih.size() <= 300 &&
+             data.lbr100k is int && data.lbr100k >= 0 &&
+             data.lbr50k is int && data.lbr50k >= 0 &&
+             data.lbr20k is int && data.lbr20k >= 0 &&
+             data.lbr10k is int && data.lbr10k >= 0 &&
+             data.lbr5k is int && data.lbr5k >= 0 &&
+             data.lbr2k is int && data.lbr2k >= 0 &&
+             data.lbr1k is int && data.lbr1k >= 0 &&
+             data.kpg1k is int && data.kpg1k >= 0 &&
+             data.kpg500 is int && data.kpg500 >= 0 &&
+             data.kpg200 is int && data.kpg200 >= 0 &&
+             data.kpg100 is int && data.kpg100 >= 0 &&
+             data.kpg50 is int && data.kpg50 >= 0 &&
+             data.saldoBank is number && data.saldoBank >= 0 &&
+             data.totalPenerimaan is number &&
+             data.totalPengeluaran is number &&
+             data.saldoBuku is number &&
+             data.saldoKasFisik is number && data.saldoKasFisik >= 0 &&
+             data.selisih is number;
+    }
+
+    function isValidKegiatan(data) {
+      return data.kode is string && data.kode.size() >= 1 && data.kode.size() <= 40 &&
+             data.program is string && data.program.size() <= 200 &&
+             data.subprogram is string && data.subprogram.size() <= 200 &&
+             data.uraian is string && data.uraian.size() >= 1 && data.uraian.size() <= 300;
+    }
+
+    function isValidRekening(data) {
+      return data.kode is string && data.kode.size() >= 1 && data.kode.size() <= 60 &&
+             data.rincianObjek is string && data.rincianObjek.size() >= 1 && data.rincianObjek.size() <= 300;
+    }
+
+    function isValidPenerima(data) {
+      return data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150 &&
+             data.alamat is string && data.alamat.size() <= 250 &&
+             isOptString(data, 'npwp', 50) &&
+             data.statusPkp in ['PKP', 'Non-PKP'] &&
+             data.jenisBadan in ['Orang Pribadi', 'Badan'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.waktu is string && data.waktu.size() >= 8 && data.waktu.size() <= 40 &&
+             data.username is string && data.username.size() >= 1 && data.username.size() <= 100 &&
+             data.aktivitas is string && data.aktivitas.size() >= 1 && data.aktivitas.size() <= 100 &&
+             data.ket is string && data.ket.size() <= 500;
+    }
+
+    // User-scoped collections
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /school_settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         incoming().keys().hasAll(['kode', 'npsn', 'nama', 'alamat', 'kecamatan', 'kabupaten', 'tahun', 'kepsek', 'nipKepsek', 'bendahara', 'nipBendahara', 'appName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['kode', 'npsn', 'nama', 'alamat', 'kecamatan', 'kabupaten', 'tahun', 'kepsek', 'nipKepsek', 'bendahara', 'nipBendahara', 'appName', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidSchoolSettings(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         isValidSchoolSettings(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'npsn', 'nama', 'alamat', 'kecamatan', 'kabupaten', 'tahun', 'kepsek', 'nipKepsek', 'bendahara', 'nipBendahara', 'appName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /bpu/{bpuId} {
+        allow get: if isOwner(userId) && isValidId(bpuId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(bpuId) &&
+                         incoming().keys().hasAll(['jenisTransaksi', 'nomor', 'tanggal', 'tahunAnggaran', 'sumberDana', 'sumberUang', 'nominal', 'terbilang', 'tujuan', 'keperluan', 'penerimaNama', 'dpp', 'ppn', 'pph21', 'pph22', 'pph23', 'pajakDaerah', 'totalPotongan', 'totalDibayar', 'hasTax', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['jenisTransaksi', 'nomor', 'tanggal', 'tahunAnggaran', 'kodeSekolah', 'namaSekolah', 'sumberDana', 'sumberUang', 'nominal', 'terbilang', 'tujuan', 'keperluan', 'invTanggal', 'invNomor', 'kodeKegiatan', 'namaKegiatan', 'kodeRekening', 'namaRekening', 'penerimaNama', 'penerimaAlamat', 'npwp', 'statusPkp', 'jenisBadan', 'dpp', 'ppn', 'pph21', 'pph22', 'pph23', 'pajakDaerah', 'totalPotongan', 'totalDibayar', 'hasTax', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidBpu(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(bpuId) &&
+                         isValidBpu(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['jenisTransaksi', 'nomor', 'tanggal', 'tahunAnggaran', 'kodeSekolah', 'namaSekolah', 'sumberDana', 'sumberUang', 'nominal', 'terbilang', 'tujuan', 'keperluan', 'invTanggal', 'invNomor', 'kodeKegiatan', 'namaKegiatan', 'kodeRekening', 'namaRekening', 'penerimaNama', 'penerimaAlamat', 'npwp', 'statusPkp', 'jenisBadan', 'dpp', 'ppn', 'pph21', 'pph22', 'pph23', 'pajakDaerah', 'totalPotongan', 'totalDibayar', 'hasTax', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(bpuId);
+      }
+
+      match /pengadaan/{pengadaanId} {
+        allow get: if isOwner(userId) && isValidId(pengadaanId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(pengadaanId) &&
+                         incoming().keys().hasAll(['nomorPesanan', 'tanggal', 'sumberDana', 'rekanan', 'tanggalBku', 'metodePembayaran', 'kegiatan', 'items', 'total', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['nomorPesanan', 'tanggal', 'tanggalKirim', 'sumberDana', 'rekanan', 'alamatRekanan', 'telpRekanan', 'pimpinanRekanan', 'jabatanRekanan', 'npwp', 'referensiBku', 'tanggalBku', 'metodePembayaran', 'kegiatan', 'kodeRekening', 'items', 'total', 'nomorPemeriksaan', 'tanggalPemeriksaan', 'tempatPemeriksaan', 'pemeriksa', 'jabatanPemeriksa', 'nipPemeriksa', 'hasilPemeriksaan', 'nomorBast', 'tanggalBast', 'tempatBast', 'penerimaBarang', 'jabatanPenerima', 'nipPenerima', 'catatan', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidPengadaan(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(pengadaanId) &&
+                         isValidPengadaan(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nomorPesanan', 'tanggal', 'tanggalKirim', 'sumberDana', 'rekanan', 'alamatRekanan', 'telpRekanan', 'pimpinanRekanan', 'jabatanRekanan', 'npwp', 'referensiBku', 'tanggalBku', 'metodePembayaran', 'kegiatan', 'kodeRekening', 'items', 'total', 'nomorPemeriksaan', 'tanggalPemeriksaan', 'tempatPemeriksaan', 'pemeriksa', 'jabatanPemeriksa', 'nipPemeriksa', 'hasilPemeriksaan', 'nomorBast', 'tanggalBast', 'tempatBast', 'penerimaBarang', 'jabatanPenerima', 'nipPenerima', 'catatan', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(pengadaanId);
+      }
+
+      match /rab/{rabId} {
+        allow get: if isOwner(userId) && isValidId(rabId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(rabId) &&
+                         incoming().keys().hasAll(['idRab', 'tanggal', 'namaKegiatan', 'sumberDana', 'pakaiPpn', 'items', 'subTotal', 'ppn', 'totalRab', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['idRab', 'tanggal', 'namaKegiatan', 'sumberDana', 'pakaiPpn', 'items', 'subTotal', 'ppn', 'totalRab', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidRab(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(rabId) &&
+                         isValidRab(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['idRab', 'tanggal', 'namaKegiatan', 'sumberDana', 'pakaiPpn', 'items', 'subTotal', 'ppn', 'totalRab', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(rabId);
+      }
+
+      match /spk/{spkId} {
+        allow get: if isOwner(userId) && isValidId(spkId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(spkId) &&
+                         incoming().keys().hasAll(['noSpk', 'namaKegiatan', 'namaPenyedia', 'tanggalMulai', 'tanggalSelesai', 'nilaiPekerjaan', 'statusPekerjaan', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['noSpk', 'idRab', 'namaKegiatan', 'namaPenyedia', 'tanggalMulai', 'tanggalSelesai', 'nilaiPekerjaan', 'statusPekerjaan', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidSpk(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(spkId) &&
+                         isValidSpk(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['noSpk', 'idRab', 'namaKegiatan', 'namaPenyedia', 'tanggalMulai', 'tanggalSelesai', 'nilaiPekerjaan', 'statusPekerjaan', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(spkId);
+      }
+
+      match /hadir_pekerja/{hadirId} {
+        allow get: if isOwner(userId) && isValidId(hadirId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(hadirId) &&
+                         incoming().keys().hasAll(['noSpk', 'tanggalKerja', 'namaPekerja', 'jabatan', 'jamDatang', 'jamPulang', 'statusHadir', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['noSpk', 'tanggalKerja', 'namaPekerja', 'jabatan', 'jamDatang', 'jamPulang', 'statusHadir', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidHadir(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(hadirId) &&
+                         isValidHadir(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['noSpk', 'tanggalKerja', 'namaPekerja', 'jabatan', 'jamDatang', 'jamPulang', 'statusHadir', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(hadirId);
+      }
+
+      match /upah_pekerja/{upahId} {
+        allow get: if isOwner(userId) && isValidId(upahId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(upahId) &&
+                         incoming().keys().hasAll(['noSpk', 'namaPekerja', 'jabatan', 'jumlahHari', 'upahPerHari', 'totalUpah', 'potongan', 'upahDiterima', 'tanggalBayar', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['noSpk', 'namaPekerja', 'jabatan', 'jumlahHari', 'upahPerHari', 'totalUpah', 'potongan', 'upahDiterima', 'tanggalBayar', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidUpah(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(upahId) &&
+                         isValidUpah(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['noSpk', 'namaPekerja', 'jabatan', 'jumlahHari', 'upahPerHari', 'totalUpah', 'potongan', 'upahDiterima', 'tanggalBayar', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(upahId);
+      }
+
+      match /bku_entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll(['kind', 'kode', 'tanggal', 'uraian', 'nominal', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['kind', 'kode', 'tanggal', 'bulan', 'tahun', 'tahunAsal', 'jenisSaldo', 'uraian', 'nominal', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidBkuEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidBkuEntry(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'kode', 'tanggal', 'bulan', 'tahun', 'tahunAsal', 'jenisSaldo', 'uraian', 'nominal', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /kas_closures/{closureId} {
+        allow get: if isOwner(userId) && isValidId(closureId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(closureId) &&
+                         incoming().keys().hasAll(['format', 'bulan', 'tahun', 'tanggalPemeriksaan', 'tanggalSebelumnya', 'tempat', 'alasanSelisih', 'lbr100k', 'lbr50k', 'lbr20k', 'lbr10k', 'lbr5k', 'lbr2k', 'lbr1k', 'kpg1k', 'kpg500', 'kpg200', 'kpg100', 'kpg50', 'saldoBank', 'totalPenerimaan', 'totalPengeluaran', 'saldoBuku', 'saldoKasFisik', 'selisih', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['format', 'bulan', 'tahun', 'tanggalPemeriksaan', 'tanggalSebelumnya', 'tempat', 'alasanSelisih', 'lbr100k', 'lbr50k', 'lbr20k', 'lbr10k', 'lbr5k', 'lbr2k', 'lbr1k', 'kpg1k', 'kpg500', 'kpg200', 'kpg100', 'kpg50', 'saldoBank', 'totalPenerimaan', 'totalPengeluaran', 'saldoBuku', 'saldoKasFisik', 'selisih', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidKasClosure(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(closureId) &&
+                         isValidKasClosure(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['format', 'bulan', 'tahun', 'tanggalPemeriksaan', 'tanggalSebelumnya', 'tempat', 'alasanSelisih', 'lbr100k', 'lbr50k', 'lbr20k', 'lbr10k', 'lbr5k', 'lbr2k', 'lbr1k', 'kpg1k', 'kpg500', 'kpg200', 'kpg100', 'kpg50', 'saldoBank', 'totalPenerimaan', 'totalPengeluaran', 'saldoBuku', 'saldoKasFisik', 'selisih', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(closureId);
+      }
+
+      match /master_kegiatan/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['kode', 'program', 'subprogram', 'uraian', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['kode', 'program', 'subprogram', 'uraian', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidKegiatan(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidKegiatan(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'program', 'subprogram', 'uraian', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /master_rekening/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['kode', 'rincianObjek', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['kode', 'rincianObjek', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidRekening(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidRekening(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'rincianObjek', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /master_penerima/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['nama', 'alamat', 'statusPkp', 'jenisBadan', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['nama', 'alamat', 'npwp', 'statusPkp', 'jenisBadan', 'createdAt', 'updatedAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         isValidPenerima(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidPenerima(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidServerTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'alamat', 'npwp', 'statusPkp', 'jenisBadan', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['waktu', 'username', 'aktivitas', 'ket', 'createdAt']) &&
+                         incoming().keys().hasOnly(['waktu', 'username', 'aktivitas', 'ket', 'createdAt']) &&
+                         isValidServerTimestamp(incoming().createdAt) &&
+                         isValidAuditLog(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

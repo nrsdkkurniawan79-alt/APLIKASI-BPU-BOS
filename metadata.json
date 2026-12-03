@@ -1,0 +1,6 @@
+{
+  "name": "BPU Sekolah",
+  "description": "Aplikasi administrasi keuangan sekolah BOS/BOSP: BPU/BNU, Hybrid Tax Engine, Pengadaan Barang, RAB Pemeliharaan, SPK, Daftar Hadir & Upah Pekerja, BKU/BKT, Register & Berita Acara Penutupan Kas, serta cetak dokumen PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

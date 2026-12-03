@@ -1,0 +1,1225 @@
+/*******************************************************
+- APLIKASI BPU SEKOLAH PRO - MASTER VERSION (REAL-TIME)
+- Versi Update: Administrasi Pengadaan Barang + Integrasi BKU
+- Modul Tambahan: RAB Pemeliharaan, SPK, Hadir Pekerja, Upah Pekerja
+ *******************************************************/
+
+// 1. ID SPREADSHEET ANDA
+const SPREADSHEET_ID = '1xfP8ESvCexEWeWq1P6q2u_AT9iudvVyDIyKvtfXSFwM';
+
+// Cache instance Spreadsheet per eksekusi
+let _cachedSpreadsheet = null;
+
+function getSpreadsheet() {
+  if (!SPREADSHEET_ID || SPREADSHEET_ID.trim() === '') {
+    throw new Error('Silakan isi SPREADSHEET_ID pada file Code.gs Anda.');
+  }
+  if (!_cachedSpreadsheet) {
+    _cachedSpreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  }
+  return _cachedSpreadsheet;
+}
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('Aplikasi BPU Sekolah Pro')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// =====================================================
+// TEST KONEKSI
+// =====================================================
+function testConnection() {
+  const ss = getSpreadsheet();
+  return {
+    status: 'success',
+    message: 'Koneksi Spreadsheet berhasil.',
+    spreadsheetName: ss.getName(),
+    spreadsheetId: ss.getId(),
+    url: ss.getUrl()
+  };
+}
+
+// =====================================================
+// UTILITAS SHEET
+// =====================================================
+function getOrCreateSheet_(sheetName) {
+  const ss = getSpreadsheet();
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  return sheet;
+}
+
+function getOrCreateSheetWithHeaders_(sheetName, expectedHeaders) {
+  const sheet = getOrCreateSheet_(sheetName);
+  if (sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) {
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+// Jalankan sekali dari Editor Apps Script jika ingin membuat 4 sheet baru sekaligus
+function initPemeliharaanSheets() {
+  getOrCreateSheetWithHeaders_('RAB_Pemeliharaan', getRABHeaders_());
+  getOrCreateSheetWithHeaders_('SPK', getSPKHeaders_());
+  getOrCreateSheetWithHeaders_('Hadir_Pekerja', getHadirHeaders_());
+  getOrCreateSheetWithHeaders_('Upah_Pekerja', getUpahHeaders_());
+  SpreadsheetApp.flush();
+  return { status: 'success', message: '4 Sheet pemeliharaan berhasil disiapkan.' };
+}
+
+// =====================================================
+// MEMBACA SHEET MENJADI ARRAY OBJECT (DENGAN PENCARIAN KODE FLEKSIBEL)
+// =====================================================
+function readSheetObjects_(sheetName) {
+  const sheet = getOrCreateSheet_(sheetName);
+  const lastRow = sheet.getLastRow();
+  const lastColumn = sheet.getLastColumn();
+
+  if (lastRow < 1 || lastColumn < 1) {
+    return [];
+  }
+
+  const values = (sheetName === 'Kegiatan' || sheetName === 'Rekening')
+    ? sheet.getRange(1, 1, lastRow, lastColumn).getDisplayValues()
+    : sheet.getRange(1, 1, lastRow, lastColumn).getValues();
+  if (!values || values.length === 0) {
+    return [];
+  }
+
+  const headers = values[0].map(function(header) {
+    return String(header || '').trim();
+  });
+
+  const injectAliases = (sheetName === 'Kegiatan' || sheetName === 'Rekening' || sheetName === 'BPU');
+  const result = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const hasData = row.some(function(value) {
+      return value !== '' && value !== null && value !== undefined;
+    });
+
+    if (!hasData) continue;
+
+    const obj = {};
+    let foundKode = '';
+
+    headers.forEach(function(header, index) {
+      if (header) {
+        let val = normalizeValue_(row[index], sheetName);
+        obj[header] = val;
+
+        if (injectAliases) {
+          const cleanH = header.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (cleanH === 'kodekegiatan' || cleanH === 'kode' || cleanH === 'kodenomor' || cleanH === 'idkegiatan') {
+            foundKode = val;
+          }
+        }
+      }
+    });
+
+    if (injectAliases) {
+      if (foundKode) {
+        obj['kodeKegiatan'] = foundKode;
+        obj['kode_kegiatan'] = foundKode;
+        obj['Kode Kegiatan'] = foundKode;
+      }
+
+      const normalized = {};
+      Object.keys(obj).forEach(function(key) {
+        const clean = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (clean === 'kode' || clean === 'koderekening' || clean === 'kodekegiatan' || clean === 'idkegiatan') normalized.kode = obj[key];
+        if (clean === 'uraian' || clean === 'uraiankegiatan' || clean === 'namakegiatan') normalized.uraian = obj[key];
+        if (clean === 'rincianobjek' || clean === 'rekening' || clean === 'namarekening') normalized.rincianObjek = obj[key];
+      });
+      Object.assign(obj, normalized);
+    }
+
+    result.push(obj);
+  }
+
+  return result;
+}
+
+// =====================================================
+// NORMALISASI NILAI (TAHUN 4 DIGIT)
+// =====================================================
+function normalizeValue_(value, sheetName) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  if (sheetName === 'Kegiatan' || sheetName === 'Rekening') {
+    return String(value).trim();
+  }
+
+  if (value instanceof Date) {
+    if (sheetName === 'AuditLog') {
+      return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+    }
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+
+  return String(value).trim();
+}
+
+// =====================================================
+// MEMBACA DATA SEKOLAH
+// =====================================================
+function getSekolahData_() {
+  const rows = readSheetObjects_('Sekolah');
+  if (!rows.length) {
+    return {};
+  }
+  return rows[0];
+}
+
+// =====================================================
+// GET SELURUH DATA APLIKASI (REAL-TIME SYNC)
+// =====================================================
+function getAppData() {
+  try {
+    const data = {
+      sekolah: getSekolahData_(),
+      bpu: readSheetObjects_('BPU'),
+      kegiatan: readSheetObjects_('Kegiatan'),
+      rekening: readSheetObjects_('Rekening'),
+      penerima: readSheetObjects_('Penerima'),
+      auditLog: readSheetObjects_('AuditLog'),
+      penerimaanBOS: readSheetObjects_('PenerimaanBOS'),
+      tarikTunaiBku: readSheetObjects_('TarikTunaiBku'),
+      saldoBankBulanLalu: readSheetObjects_('SaldoBankBulanLalu'),
+      saldoKasTunai: readSheetObjects_('SaldoKasTunai'),
+      saldoSiLPATahunLalu: readSheetObjects_('SaldoSiLPA TahunLalu'),
+      appConfig: (readSheetObjects_('AppConfig')[0] || {}),
+      registerPenutupanKas: readSheetObjects_('RegisterPenutupanKas'),
+      beritaAcaraPenutupanKas: readSheetObjects_('BeritaAcaraPenutupanKas'),
+      pengadaanBarang: getPengadaanBarang(),
+      // Data 4 Modul Baru
+      rabPemeliharaan: getRABList(),
+      spkList: getSPKList(),
+      hadirPekerja: readSheetObjects_('Hadir_Pekerja'),
+      upahPekerja: readSheetObjects_('Upah_Pekerja')
+    };
+    return data;
+  } catch (err) {
+    console.error('getAppData ERROR: ' + err.stack);
+    throw new Error('Gagal mengambil data dari Spreadsheet: ' + err.message);
+  }
+}
+
+// =====================================================
+// PENGELOLAAN MENU BPU & SALDO BULAN LALU (SB & SL)
+// =====================================================
+function getBpuDropdownOptions() {
+  return {
+    kategoriBpu: [
+      "Sisa Saldo Kas",
+      "Pendapatan Dana BOS Penerimaan",
+      "Input Tarik Tunai"
+    ],
+    jenisSaldoBulanLalu: [
+      { kode: "SB", nama: "Saldo Bank (SB)" },
+      { kode: "SL", nama: "Saldo Tunai (SL)" }
+    ]
+  };
+}
+
+// =====================================================
+// SAVE / UPDATE BPU TUNGGAL
+// =====================================================
+function saveBpuToSheet(trans) {
+  if (!trans || typeof trans !== 'object') {
+    return { status: 'error', message: 'Parameter trans kosong atau tidak valid.' };
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('BPU');
+    let lastColumn = sheet.getLastColumn();
+    let headers = [];
+
+    if (lastColumn > 0) {
+      headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function(h) {
+        return String(h || '').trim();
+      });
+    }
+
+    if (!headers.length || !headers[0]) {
+      headers = Object.keys(trans);
+      sheet.clear();
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    }
+
+    const transKeys = Object.keys(trans);
+    transKeys.forEach(function(key) {
+      if (headers.indexOf(key) === -1) {
+        headers.push(key);
+        sheet.getRange(1, headers.length).setValue(key);
+      }
+    });
+
+    const idIndex = headers.indexOf('id');
+    let targetRow = -1;
+
+    if (idIndex !== -1 && sheet.getLastRow() > 1) {
+      const idValues = sheet.getRange(2, idIndex + 1, sheet.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < idValues.length; i++) {
+        if (String(idValues[i][0]) === String(trans.id)) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    const rowValues = headers.map(function(header) {
+      return serializeCellValue_(trans[header]);
+    });
+
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    } else {
+      sheet.appendRow(rowValues);
+    }
+
+    SpreadsheetApp.flush();
+    return {
+      status: 'success',
+      message: targetRow > 0 ? 'BPU berhasil diperbarui di Spreadsheet.' : 'BPU berhasil disimpan ke Spreadsheet.',
+      id: trans.id || '',
+      nomor: trans.nomor || ''
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// SAVE BPU BATCH
+// =====================================================
+function saveBpuBatchToSheet(dataArray) {
+  if (!Array.isArray(dataArray) || dataArray.length === 0) {
+    return { status: 'success', rows: 0, message: 'Tidak ada data untuk disimpan.' };
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('BPU');
+    let lastColumn = sheet.getLastColumn();
+    let headers = lastColumn > 0
+      ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function(h) {
+          return String(h || '').trim();
+        }).filter(Boolean)
+      : [];
+
+    const headerSet = {};
+    headers.forEach(function(h) { headerSet[h] = true; });
+
+    dataArray.forEach(function(item) {
+      Object.keys(item || {}).forEach(function(key) {
+        if (!headerSet[key]) {
+          headerSet[key] = true;
+          headers.push(key);
+        }
+      });
+    });
+
+    if (!headers.length) {
+      throw new Error('Header BPU tidak ditemukan.');
+    }
+
+    const values = dataArray.map(function(item) {
+      return headers.map(function(header) {
+        return item ? serializeCellValue_(item[header]) : '';
+      });
+    });
+
+    sheet.clearContents();
+    sheet.getRange(1, 1, values.length + 1, headers.length).setValues([headers].concat(values));
+    SpreadsheetApp.flush();
+
+    return {
+      status: 'success',
+      rows: values.length,
+      message: 'Batch BPU berhasil disinkronkan.'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// PENYIMPANAN SALDO BANK BULAN LALU (KODE SB)
+// =====================================================
+function saveSaldoBankBulanLalu(trans) {
+  if (!trans || typeof trans !== 'object') {
+    throw new Error('Data saldo bank tidak valid.');
+  }
+
+  const tanggal = String(trans.tanggal || '').trim();
+  const bulan = String(trans.bulan || '').trim();
+  const nominal = Number(trans.nominal);
+
+  if (!tanggal) throw new Error('Tanggal wajib diisi.');
+  if (!/^\d{2}$/.test(bulan) || Number(bulan) < 1 || Number(bulan) > 12) {
+    throw new Error('Bulan wajib dipilih dengan benar.');
+  }
+  if (!isFinite(nominal) || nominal <= 0) {
+    throw new Error('Nominal saldo bank harus berupa angka rupiah yang valid dan lebih dari 0.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('SaldoBankBulanLalu');
+    let lastColumn = sheet.getLastColumn();
+    let headers = lastColumn > 0
+      ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function(h) {
+          return String(h || '').trim();
+        }).filter(Boolean)
+      : [];
+
+    ['id', 'kode', 'tanggal', 'bulan', 'nominal'].forEach(function(h) {
+      if (headers.indexOf(h) === -1) headers.push(h);
+    });
+
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+
+    const id = String(trans.id || ('sb-' + Date.now()));
+    const row = headers.map(function(h) {
+      if (h === 'id') return id;
+      if (h === 'kode') return 'SB';
+      if (h === 'tanggal') return tanggal;
+      if (h === 'bulan') return bulan;
+      if (h === 'nominal') return nominal;
+      return serializeCellValue_(trans[h]);
+    });
+
+    const idIndex = headers.indexOf('id');
+    let targetRow = -1;
+    if (idIndex !== -1 && sheet.getLastRow() > 1) {
+      const ids = sheet.getRange(2, idIndex + 1, sheet.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0]) === id) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, row.length).setValues([row]);
+    } else {
+      sheet.appendRow(row);
+    }
+
+    SpreadsheetApp.flush();
+    return {
+      status: 'success',
+      message: targetRow > 0 ? 'Saldo Bank Bulan Lalu berhasil diperbarui.' : 'Saldo Bank Bulan Lalu berhasil disimpan.',
+      id: id,
+      kode: 'SB'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// ADMINISTRASI PENGADAAN BARANG + INTEGRASI BKU
+// =====================================================
+function getPengadaanBarangHeaders_() {
+  return [
+    'id', 'nomorPesanan', 'tanggal', 'tanggalKirim', 'sumberDana',
+    'rekanan', 'alamatRekanan', 'telpRekanan', 'pimpinanRekanan', 'jabatanRekanan', 'npwp',
+    'referensiBku', 'tanggalBku', 'metodePembayaran', 'kegiatan', 'kodeRekening',
+    'items', 'total',
+    'nomorPemeriksaan', 'tanggalPemeriksaan', 'tempatPemeriksaan',
+    'pemeriksa', 'jabatanPemeriksa', 'nipPemeriksa', 'hasilPemeriksaan',
+    'nomorBast', 'tanggalBast', 'tempatBast',
+    'penerimaBarang', 'jabatanPenerima', 'nipPenerima',
+    'catatan', 'status', 'dibuatPada'
+  ];
+}
+
+function getPengadaanBarang() {
+  const rows = readSheetObjects_('PengadaanBarang');
+  return rows.map(function(row) {
+    let parsedItems = [];
+    if (Array.isArray(row.items)) {
+      parsedItems = row.items;
+    } else if (typeof row.items === 'string' && row.items.trim() !== '') {
+      try {
+        parsedItems = JSON.parse(row.items);
+      } catch (e) {
+        parsedItems = [];
+      }
+    }
+    row.items = Array.isArray(parsedItems) ? parsedItems : [];
+    row.total = Number(row.total) || 0;
+    return row;
+  });
+}
+
+function savePengadaanBarangToSheet(item) {
+  if (!item || typeof item !== 'object') {
+    throw new Error('Data pengadaan barang tidak valid.');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('PengadaanBarang');
+    const defaultHeaders = getPengadaanBarangHeaders_();
+    let lastColumn = sheet.getLastColumn();
+    let headers = lastColumn > 0
+      ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function(h) {
+          return String(h || '').trim();
+        }).filter(Boolean)
+      : [];
+
+    defaultHeaders.forEach(function(h) {
+      if (headers.indexOf(h) === -1) headers.push(h);
+    });
+    Object.keys(item).forEach(function(k) {
+      if (headers.indexOf(k) === -1) headers.push(k);
+    });
+
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+
+    const id = String(item.id || ('pg-' + Date.now()));
+    item.id = id;
+    if (!item.status) item.status = 'Aktif';
+    if (!item.dibuatPada) item.dibuatPada = new Date().toISOString();
+
+    const rowValues = headers.map(function(h) {
+      return serializeCellValue_(item[h]);
+    });
+
+    const idIndex = headers.indexOf('id');
+    let targetRow = -1;
+    if (idIndex !== -1 && sheet.getLastRow() > 1) {
+      const ids = sheet.getRange(2, idIndex + 1, sheet.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0]) === id) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    } else {
+      sheet.appendRow(rowValues);
+    }
+
+    SpreadsheetApp.flush();
+    return {
+      status: 'success',
+      message: targetRow > 0 ? 'Data pengadaan barang berhasil diperbarui.' : 'Data pengadaan barang berhasil disimpan.',
+      id: id
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deletePengadaanBarangFromSheet(id) {
+  if (!id) throw new Error('ID pengadaan wajib diisi.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('PengadaanBarang');
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    if (lastRow < 2 || lastCol < 1) {
+      return { status: 'success', message: 'Data tidak ditemukan.' };
+    }
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) {
+      return String(h || '').trim();
+    });
+    const idIndex = headers.indexOf('id');
+    if (idIndex === -1) return { status: 'error', message: 'Kolom id tidak ditemukan.' };
+
+    const ids = sheet.getRange(2, idIndex + 1, lastRow - 1, 1).getValues();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i][0]) === String(id)) {
+        sheet.deleteRow(i + 2);
+      }
+    }
+    SpreadsheetApp.flush();
+    return { status: 'success', message: 'Data pengadaan barang berhasil dihapus.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getPengadaanIntegrasiBku(bulan, tahun) {
+  const bpuList = readSheetObjects_('BPU');
+  const bpuNomorSet = {};
+  bpuList.forEach(function(b) {
+    if (String(b.status || '').toLowerCase() !== 'dibatalkan' && b.nomor) {
+      bpuNomorSet[String(b.nomor).trim().toLowerCase()] = true;
+    }
+  });
+
+  const pengadaan = getPengadaanBarang();
+  return pengadaan.filter(function(p) {
+    if (String(p.status || '').toLowerCase() === 'dibatalkan') return false;
+    const ref = String(p.referensiBku || '').trim().toLowerCase();
+    if (ref && bpuNomorSet[ref]) return false;
+
+    const tgl = String(p.tanggalBku || p.tanggal || '').trim();
+    if (!tgl) return false;
+    const parts = tgl.split('-');
+    if (tahun && String(parts[0] || '') !== String(tahun)) return false;
+    if (bulan && bulan !== 'all' && String(parts[1] || '').padStart(2, '0') !== String(bulan).padStart(2, '0')) return false;
+    return true;
+  }).map(function(p) {
+    return {
+      id: p.id,
+      jenis: 'pengadaan',
+      tanggal: p.tanggalBku || p.tanggal,
+      ref: p.referensiBku || p.nomorPesanan,
+      uraian: 'Pengadaan barang: ' + (p.kegiatan || p.rekanan) + ' (' + p.rekanan + ')',
+      metodePembayaran: p.metodePembayaran || 'Tunai',
+      penerimaan: 0,
+      pengeluaran: Number(p.total) || 0
+    };
+  });
+}
+
+// =====================================================
+// MODUL BARU 1: RAB KEGIATAN PEMELIHARAAN (Sheet: RAB_Pemeliharaan)
+// =====================================================
+function getRABHeaders_() {
+  return [
+    'ID_RAB', 'Tanggal', 'Nama_Kegiatan', 'Sumber_Dana',
+    'Uraian', 'Volume', 'Satuan', 'Harga_Satuan', 'Jumlah',
+    'Sub_Total', 'PPN', 'Total_RAB', 'Status'
+  ];
+}
+
+function saveRAB(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Data RAB tidak valid.');
+  }
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  if (!items.length) {
+    throw new Error('Minimal satu baris rincian RAB wajib diisi.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const headers = getRABHeaders_();
+    const sheet = getOrCreateSheetWithHeaders_('RAB_Pemeliharaan', headers);
+
+    const idRab = String(payload.idRab || payload.ID_RAB || ('RAB-' + Date.now())).trim();
+    const tanggal = String(payload.tanggal || payload.Tanggal || '').trim();
+    const namaKegiatan = String(payload.namaKegiatan || payload.Nama_Kegiatan || '').trim();
+    const sumberDana = String(payload.sumberDana || payload.Sumber_Dana || 'BOS Reguler').trim();
+    const subTotal = Number(payload.subTotal || payload.Sub_Total) || 0;
+    const ppn = Number(payload.ppn || payload.PPN) || 0;
+    const totalRab = Number(payload.totalRab || payload.Total_RAB) || (subTotal + ppn);
+    const status = String(payload.status || payload.Status || 'Aktif').trim();
+
+    // Jika edit ID_RAB yang sama, hapus baris lama terlebih dahulu
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = ids.length - 1; i >= 0; i--) {
+        if (String(ids[i][0]).trim() === idRab) {
+          sheet.deleteRow(i + 2);
+        }
+      }
+    }
+
+    const rowsToInsert = items.map(function(it) {
+      const vol = Number(it.volume || it.Volume) || 0;
+      const harga = Number(it.hargaSatuan || it.Harga_Satuan) || 0;
+      const jumlah = Number(it.jumlah || it.Jumlah) || (vol * harga);
+      return [
+        idRab,
+        tanggal,
+        namaKegiatan,
+        sumberDana,
+        String(it.uraian || it.Uraian || '').trim(),
+        vol,
+        String(it.satuan || it.Satuan || '').trim(),
+        harga,
+        jumlah,
+        subTotal,
+        ppn,
+        totalRab,
+        status
+      ];
+    });
+
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, rowsToInsert.length, headers.length).setValues(rowsToInsert);
+    SpreadsheetApp.flush();
+
+    return {
+      status: 'success',
+      idRab: idRab,
+      rowsSaved: rowsToInsert.length,
+      message: 'RAB Pemeliharaan berhasil disimpan ke Sheet RAB_Pemeliharaan.'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRABList() {
+  getOrCreateSheetWithHeaders_('RAB_Pemeliharaan', getRABHeaders_());
+  const rawRows = readSheetObjects_('RAB_Pemeliharaan');
+  const map = {};
+  const ordered = [];
+
+  rawRows.forEach(function(r) {
+    const id = String(r.ID_RAB || '').trim();
+    if (!id) return;
+    if (!map[id]) {
+      map[id] = {
+        ID_RAB: id,
+        Tanggal: r.Tanggal || '',
+        Nama_Kegiatan: r.Nama_Kegiatan || '',
+        Sumber_Dana: r.Sumber_Dana || 'BOS Reguler',
+        Sub_Total: Number(r.Sub_Total) || 0,
+        PPN: Number(r.PPN) || 0,
+        Total_RAB: Number(r.Total_RAB) || 0,
+        Status: r.Status || 'Aktif',
+        items: []
+      };
+      ordered.push(map[id]);
+    }
+    map[id].items.push({
+      Uraian: r.Uraian || '',
+      Volume: Number(r.Volume) || 0,
+      Satuan: r.Satuan || '',
+      Harga_Satuan: Number(r.Harga_Satuan) || 0,
+      Jumlah: Number(r.Jumlah) || 0
+    });
+  });
+
+  return ordered;
+}
+
+// =====================================================
+// MODUL BARU 2: SURAT PERINTAH KERJA (Sheet: SPK)
+// =====================================================
+function getSPKHeaders_() {
+  return [
+    'No_SPK', 'ID_RAB', 'Nama_Kegiatan', 'Nama_Penyedia',
+    'Tanggal_Mulai', 'Tanggal_Selesai', 'Nilai_Pekerjaan', 'Status_Pekerjaan'
+  ];
+}
+
+function saveSPK(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Data SPK tidak valid.');
+  }
+
+  const noSpk = String(payload.noSpk || payload.No_SPK || '').trim();
+  if (!noSpk) throw new Error('Nomor SPK wajib diisi.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const headers = getSPKHeaders_();
+    const sheet = getOrCreateSheetWithHeaders_('SPK', headers);
+
+    const row = [
+      noSpk,
+      String(payload.idRab || payload.ID_RAB || '').trim(),
+      String(payload.namaKegiatan || payload.Nama_Kegiatan || '').trim(),
+      String(payload.namaPenyedia || payload.Nama_Penyedia || '').trim(),
+      String(payload.tanggalMulai || payload.Tanggal_Mulai || '').trim(),
+      String(payload.tanggalSelesai || payload.Tanggal_Selesai || '').trim(),
+      Number(payload.nilaiPekerjaan || payload.Nilai_Pekerjaan) || 0,
+      String(payload.statusPekerjaan || payload.Status_Pekerjaan || 'Berjalan').trim()
+    ];
+
+    let targetRow = -1;
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const existing = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < existing.length; i++) {
+        if (String(existing[i][0]).trim() === noSpk) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, headers.length).setValues([row]);
+    } else {
+      sheet.appendRow(row);
+    }
+
+    SpreadsheetApp.flush();
+    return {
+      status: 'success',
+      noSpk: noSpk,
+      message: targetRow > 0 ? 'Data SPK berhasil diperbarui.' : 'Data SPK berhasil disimpan ke Sheet SPK.'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSPKList() {
+  getOrCreateSheetWithHeaders_('SPK', getSPKHeaders_());
+  const rows = readSheetObjects_('SPK');
+  return rows.map(function(r) {
+    r.Nilai_Pekerjaan = Number(r.Nilai_Pekerjaan) || 0;
+    return r;
+  });
+}
+
+// =====================================================
+// MODUL BARU 3: DAFTAR HADIR PEKERJA (Sheet: Hadir_Pekerja)
+// =====================================================
+function getHadirHeaders_() {
+  return [
+    'ID_Hadir', 'No_SPK', 'Tanggal_Kerja', 'Nama_Pekerja',
+    'Jabatan', 'Jam_Datang', 'Jam_Pulang', 'Status_Hadir'
+  ];
+}
+
+function saveHadir(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Data kehadiran tidak valid.');
+  }
+  const noSpk = String(payload.noSpk || payload.No_SPK || '').trim();
+  const tanggalKerja = String(payload.tanggalKerja || payload.Tanggal_Kerja || '').trim();
+  const workers = Array.isArray(payload.workers) ? payload.workers : [];
+
+  if (!noSpk) throw new Error('SPK / Kegiatan wajib dipilih.');
+  if (!tanggalKerja) throw new Error('Tanggal kerja wajib diisi.');
+  if (!workers.length) throw new Error('Minimal satu pekerja wajib diisi.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const headers = getHadirHeaders_();
+    const sheet = getOrCreateSheetWithHeaders_('Hadir_Pekerja', headers);
+
+    // Peta data lama agar kombinasi No_SPK + Tanggal_Kerja + Nama_Pekerja ter-update (tidak dobel)
+    const existingMap = {};
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const existingData = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+      for (let i = 0; i < existingData.length; i++) {
+        const exSpk = String(existingData[i][1] || '').trim();
+        const exTgl = existingData[i][2] instanceof Date
+          ? Utilities.formatDate(existingData[i][2], Session.getScriptTimeZone(), 'yyyy-MM-dd')
+          : String(existingData[i][2] || '').trim();
+        const exNama = String(existingData[i][3] || '').trim().toLowerCase();
+        existingMap[exSpk + '|' + exTgl + '|' + exNama] = i + 2;
+      }
+    }
+
+    const toAppend = [];
+    const stamp = Date.now();
+    let updatedCount = 0;
+
+    workers.forEach(function(w, idx) {
+      const nama = String(w.namaPekerja || w.Nama_Pekerja || '').trim();
+      if (!nama) return;
+      const key = noSpk + '|' + tanggalKerja + '|' + nama.toLowerCase();
+      const idHadir = String(w.idHadir || w.ID_Hadir || ('HDR-' + stamp + '-' + (idx + 1)));
+      const row = [
+        idHadir,
+        noSpk,
+        tanggalKerja,
+        nama,
+        String(w.jabatan || w.Jabatan || 'Tukang').trim(),
+        String(w.jamDatang || w.Jam_Datang || '07:30').trim(),
+        String(w.jamPulang || w.Jam_Pulang || '16:00').trim(),
+        String(w.statusHadir || w.Status_Hadir || 'Hadir').trim()
+      ];
+
+      if (existingMap[key]) {
+        sheet.getRange(existingMap[key], 1, 1, headers.length).setValues([row]);
+        updatedCount++;
+      } else {
+        toAppend.push(row);
+      }
+    });
+
+    if (toAppend.length) {
+      const startRow = sheet.getLastRow() + 1;
+      sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+    }
+
+    SpreadsheetApp.flush();
+    return {
+      status: 'success',
+      rowsSaved: toAppend.length + updatedCount,
+      message: 'Daftar hadir pekerja berhasil disimpan (' + (toAppend.length + updatedCount) + ' baris).'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRekapHadir(noSpk, tanggalMulai, tanggalSelesai) {
+  getOrCreateSheetWithHeaders_('Hadir_Pekerja', getHadirHeaders_());
+  const rows = readSheetObjects_('Hadir_Pekerja');
+  const targetSpk = String(noSpk || '').trim();
+  const tMulai = String(tanggalMulai || '').trim();
+  const tSelesai = String(tanggalSelesai || '').trim();
+
+  const filtered = rows.filter(function(r) {
+    if (targetSpk && String(r.No_SPK || '').trim() !== targetSpk) return false;
+    const tgl = String(r.Tanggal_Kerja || '').trim();
+    if (tMulai && tgl && tgl < tMulai) return false;
+    if (tSelesai && tgl && tgl > tSelesai) return false;
+    return true;
+  });
+
+  const rekapMap = {};
+  const rekapList = [];
+
+  filtered.forEach(function(r) {
+    const nama = String(r.Nama_Pekerja || '').trim();
+    const jabatan = String(r.Jabatan || 'Tukang').trim();
+    if (!nama) return;
+    const key = nama.toLowerCase() + '|' + jabatan.toLowerCase();
+
+    if (!rekapMap[key]) {
+      rekapMap[key] = {
+        No_SPK: r.No_SPK || targetSpk,
+        Nama_Pekerja: nama,
+        Jabatan: jabatan,
+        Jumlah_Hari: 0,
+        Tidak_Hadir: 0,
+        Tanggal_Hadir: []
+      };
+      rekapList.push(rekapMap[key]);
+    }
+
+    if (String(r.Status_Hadir || '').toLowerCase() === 'hadir') {
+      rekapMap[key].Jumlah_Hari += 1;
+      if (r.Tanggal_Kerja) rekapMap[key].Tanggal_Hadir.push(r.Tanggal_Kerja);
+    } else {
+      rekapMap[key].Tidak_Hadir += 1;
+    }
+  });
+
+  return {
+    status: 'success',
+    noSpk: targetSpk,
+    rekap: rekapList,
+    detail: filtered
+  };
+}
+
+// =====================================================
+// MODUL BARU 4: DAFTAR PENERIMAAN UPAH (Sheet: Upah_Pekerja)
+// =====================================================
+function getUpahHeaders_() {
+  return [
+    'ID_Upah', 'No_SPK', 'Nama_Pekerja', 'Jabatan',
+    'Jumlah_Hari', 'Upah_Per_Hari', 'Total_Upah',
+    'Potongan', 'Upah_Diterima', 'Tanggal_Bayar'
+  ];
+}
+
+function saveUpah(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Data upah pekerja tidak valid.');
+  }
+  const noSpk = String(payload.noSpk || payload.No_SPK || '').trim();
+  const tanggalBayar = String(payload.tanggalBayar || payload.Tanggal_Bayar || '').trim();
+  const rows = Array.isArray(payload.rows) ? payload.rows : [];
+
+  if (!noSpk) throw new Error('SPK / Kegiatan wajib dipilih.');
+  if (!rows.length) throw new Error('Tidak ada baris upah untuk disimpan.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const headers = getUpahHeaders_();
+    const sheet = getOrCreateSheetWithHeaders_('Upah_Pekerja', headers);
+    const stamp = Date.now();
+
+    const toAppend = rows.map(function(r, idx) {
+      const jmlHari = Number(r.jumlahHari || r.Jumlah_Hari) || 0;
+      const upahHari = Number(r.upahPerHari || r.Upah_Per_Hari) || 0;
+      const totalUpah = jmlHari * upahHari;
+      const potongan = Number(r.potongan || r.Potongan) || 0;
+      const upahDiterima = Math.max(0, totalUpah - potongan);
+
+      return [
+        String(r.idUpah || r.ID_Upah || ('UPH-' + stamp + '-' + (idx + 1))),
+        noSpk,
+        String(r.namaPekerja || r.Nama_Pekerja || '').trim(),
+        String(r.jabatan || r.Jabatan || 'Tukang').trim(),
+        jmlHari,
+        upahHari,
+        totalUpah,
+        potongan,
+        upahDiterima,
+        tanggalBayar
+      ];
+    });
+
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+    SpreadsheetApp.flush();
+
+    return {
+      status: 'success',
+      rowsSaved: toAppend.length,
+      message: 'Daftar penerimaan upah berhasil disimpan ke Sheet Upah_Pekerja (' + toAppend.length + ' baris).'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getUpahList(noSpk) {
+  getOrCreateSheetWithHeaders_('Upah_Pekerja', getUpahHeaders_());
+  const rows = readSheetObjects_('Upah_Pekerja');
+  const target = String(noSpk || '').trim();
+  return rows.filter(function(r) {
+    return !target || String(r.No_SPK || '').trim() === target;
+  }).map(function(r) {
+    r.Jumlah_Hari = Number(r.Jumlah_Hari) || 0;
+    r.Upah_Per_Hari = Number(r.Upah_Per_Hari) || 0;
+    r.Total_Upah = Number(r.Total_Upah) || 0;
+    r.Potongan = Number(r.Potongan) || 0;
+    r.Upah_Diterima = Number(r.Upah_Diterima) || 0;
+    return r;
+  });
+}
+
+// =====================================================
+// SAVE MASTER DATA / CLOUD SYNC
+// =====================================================
+function getAllowedDataSheets_() {
+  return [
+    'Sekolah', 'AppConfig', 'BPU', 'Kegiatan', 'Rekening', 'Penerima',
+    'AuditLog', 'PenerimaanBOS', 'TarikTunaiBku', 'SaldoKasTunai',
+    'SaldoBankBulanLalu', 'SaldoSiLPA TahunLalu',
+    'RegisterPenutupanKas', 'BeritaAcaraPenutupanKas', 'PengadaanBarang',
+    'RAB_Pemeliharaan', 'SPK', 'Hadir_Pekerja', 'Upah_Pekerja'
+  ];
+}
+
+function serializeCellValue_(val) {
+  if (val === undefined || val === null) return '';
+  if (typeof val === 'object' && !(val instanceof Date)) {
+    return JSON.stringify(val);
+  }
+  return val;
+}
+
+function writeSheetObjects_(sheetName, dataArray) {
+  if (getAllowedDataSheets_().indexOf(sheetName) === -1) {
+    throw new Error('Nama sheet tidak diizinkan: ' + sheetName);
+  }
+  if (!Array.isArray(dataArray)) dataArray = dataArray ? [dataArray] : [];
+  const sheet = getOrCreateSheet_(sheetName);
+  const oldLastCol = sheet.getLastColumn();
+  let headers = oldLastCol > 0
+    ? sheet.getRange(1, 1, 1, oldLastCol).getValues()[0].map(function(h) { return String(h || '').trim(); }).filter(Boolean)
+    : [];
+  if (sheetName === 'PengadaanBarang') {
+    getPengadaanBarangHeaders_().forEach(function(h) {
+      if (headers.indexOf(h) === -1) headers.push(h);
+    });
+  }
+  const seen = {};
+  headers.forEach(function(h) { seen[h] = true; });
+  dataArray.forEach(function(item) {
+    if (item && typeof item === 'object') {
+      Object.keys(item).forEach(function(k) {
+        if (!seen[k]) {
+          seen[k] = true;
+          headers.push(k);
+        }
+      });
+    }
+  });
+  if (!headers.length) headers = sheetName === 'AppConfig' ? ['appName'] : ['id'];
+  const values = dataArray.filter(function(x) { return x && typeof x === 'object'; }).map(function(item) {
+    return headers.map(function(h) { return serializeCellValue_(item[h]); });
+  });
+  sheet.clearContents();
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  if (values.length) sheet.getRange(2, 1, values.length, headers.length).setValues(values);
+  return { sheet: sheetName, rows: values.length };
+}
+
+function saveMasterDataToSheet(sheetName, dataArray) {
+  const targetSheet = sheetName === 'SaldoSiplahTahunLalu' ? 'SaldoSiLPA TahunLalu' : sheetName;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const result = writeSheetObjects_(targetSheet, dataArray);
+    SpreadsheetApp.flush();
+    return { status: 'success', message: 'Data ' + targetSheet + ' berhasil disimpan.', sheet: targetSheet, rows: result.rows };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncAllDataToSheets(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('Data sinkronisasi kosong/tidak valid.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const allowed = getAllowedDataSheets_();
+    const result = [];
+    Object.keys(payload).forEach(function(name) {
+      const targetName = name === 'SaldoSiplahTahunLalu' ? 'SaldoSiLPA TahunLalu' : name;
+      if (allowed.indexOf(targetName) === -1) return;
+      result.push(writeSheetObjects_(targetName, payload[name]));
+    });
+    SpreadsheetApp.flush();
+    return { status: 'success', message: 'Semua data berhasil disinkronkan.', sheets: result };
+  } catch (err) {
+    console.error('syncAllDataToSheets ERROR: ' + err.stack);
+    throw new Error('Sinkronisasi gagal: ' + err.message);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// RESET SHEET
+// =====================================================
+function resetSheet(sheetName) {
+  const targetSheet = sheetName === 'SaldoSiplahTahunLalu' ? 'SaldoSiLPA TahunLalu' : sheetName;
+  const allowedSheets = [
+    'BPU', 'Kegiatan', 'Rekening', 'Penerima', 'AuditLog', 'PenerimaanBOS',
+    'TarikTunaiBku', 'SaldoKasTunai', 'SaldoBankBulanLalu', 'SaldoSiLPA TahunLalu',
+    'RegisterPenutupanKas', 'BeritaAcaraPenutupanKas', 'PengadaanBarang',
+    'RAB_Pemeliharaan', 'SPK', 'Hadir_Pekerja', 'Upah_Pekerja'
+  ];
+  if (allowedSheets.indexOf(targetSheet) === -1) {
+    throw new Error('Sheet tidak diizinkan untuk reset.');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_(targetSheet);
+    sheet.clearContents();
+    SpreadsheetApp.flush();
+    return { status: 'success', message: 'Data sheet ' + targetSheet + ' berhasil direset.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// CEK STRUKTUR DATABASE
+// =====================================================
+function checkDatabase() {
+  const ss = getSpreadsheet();
+  const sheetNames = [
+    'Sekolah', 'AppConfig', 'BPU', 'Kegiatan', 'Rekening', 'Penerima',
+    'AuditLog', 'PenerimaanBOS', 'TarikTunaiBku', 'SaldoKasTunai',
+    'SaldoBankBulanLalu', 'SaldoSiLPA TahunLalu',
+    'RegisterPenutupanKas', 'BeritaAcaraPenutupanKas', 'PengadaanBarang',
+    'RAB_Pemeliharaan', 'SPK', 'Hadir_Pekerja', 'Upah_Pekerja'
+  ];
+  const result = {};
+
+  sheetNames.forEach(function(name) {
+    const sheet = ss.getSheetByName(name);
+    result[name] = {
+      exists: !!sheet,
+      rows: sheet ? Math.max(0, sheet.getLastRow() - 1) : 0,
+      columns: sheet ? sheet.getLastColumn() : 0
+    };
+  });
+
+  return {
+    status: 'success',
+    spreadsheet: ss.getName(),
+    spreadsheetId: ss.getId(),
+    sheets: result
+  };
+}
+
+// =====================================================
+// AUDIT LOG SERVER
+// =====================================================
+function writeAuditLog(username, aktivitas, keterangan) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_('AuditLog');
+    const headers = ['waktu', 'username', 'aktivitas', 'ket'];
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    }
+    sheet.appendRow([new Date(), username || '', aktivitas || '', keterangan || '']);
+    SpreadsheetApp.flush();
+    return { status: 'success' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =====================================================
+// DEBUG / DIAGNOSTIK
+// =====================================================
+function debugApp() {
+  try {
+    const ss = getSpreadsheet();
+    return JSON.stringify({
+      status: 'success',
+      message: 'Backend Apps Script terhubung.',
+      spreadsheetName: ss.getName(),
+      spreadsheetId: ss.getId(),
+      spreadsheetUrl: ss.getUrl(),
+      sheets: ss.getSheets().map(function(sheet) {
+        return { name: sheet.getName(), rows: sheet.getLastRow(), columns: sheet.getLastColumn() };
+      })
+    }, null, 2);
+  } catch (err) {
+    return JSON.stringify({ status: 'error', message: err.message, stack: err.stack }, null, 2);
+  }
+}
+
+// =====================================================
+// PENGAMBILAN DATA FORMAT 3 & 4
+// =====================================================
+function getDataRegisterPenutupanKas() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("RegisterPenutupanKas") ||
+              ss.getSheetByName("register-penutupan-kas");
+  if (!sheet) return [];
+  return sheet.getDataRange().getDisplayValues();
+}
+
+function getDataBeritaAcaraPenutupanKas() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("BeritaAcaraPenutupanKas") ||
+              ss.getSheetByName("berita-acara-penutupan-kas");
+  if (!sheet) return [];
+  return sheet.getDataRange().getDisplayValues();
+}
+
+// =====================================================
+// PENYIMPANAN DOKUMEN FORMAT 3 & FORMAT 4
+// =====================================================
+function savePenutupanKasDocument(format, dataArray) {
+  const sheetName = format === 'format3' ? 'RegisterPenutupanKas' :
+                    format === 'format4' ? 'BeritaAcaraPenutupanKas' : '';
+  if (!sheetName) throw new Error('Format dokumen tidak dikenal.');
+  if (!Array.isArray(dataArray)) throw new Error('Data dokumen harus berupa array.');
+  return saveMasterDataToSheet(sheetName, dataArray);
+}
